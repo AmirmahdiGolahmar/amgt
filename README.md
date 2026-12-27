@@ -45,14 +45,13 @@ adds **amgt** to the start menu. Keep the folder: the menu entry runs amgt from 
 `./install.sh --no-f2` to skip it.
 
 To run without installing: `.venv/bin/python myterm.py` (options: `-d FOLDER`, `-e COMMAND`, `--toggle`).
+The `amgt` command accepts the same options.
 
 ### Update
 
 ```bash
-cd ~/.local/share/amgt && git pull && ./install.sh
+amgt update
 ```
-
-Add `--no-f2` again if you used it.
 
 ### Uninstall
 
@@ -60,6 +59,21 @@ Add `--no-f2` again if you used it.
 ~/.local/share/amgt/install.sh --uninstall
 rm -rf ~/.local/share/amgt ~/.config/myterm     # the program and your settings
 ```
+
+## The `amgt` command
+
+Type `amgt` to see this list. It also appears after installing and in the first window.
+
+| Command | Action |
+|---|---|
+| `amgt open [folder]` | New window, here or in a folder |
+| `amgt run <command>` | Run a command in a new window |
+| `amgt toggle` | Show or hide the drop-down terminal |
+| `amgt update [--check]` | Get the newest version |
+| `amgt version` | Which version this is |
+| `amgt uninstall` | Remove the start menu entries and the command |
+
+The command is installed in `~/.local/bin`, which needs to be on your `PATH`.
 
 ## Shortcuts
 

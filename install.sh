@@ -7,7 +7,13 @@ set -eu
 dir=$(cd "$(dirname "$0")" && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 run="\"$dir/.venv/bin/python\" \"$dir/myterm.py\""
+bin=$HOME/.local/bin
 f2=yes
+
+# True if the amgt command there was written by this script (or there is none).
+own_command() {
+    [ ! -e "$bin/amgt" ] || grep -q '^# amgt launcher$' "$bin/amgt" 2>/dev/null
+}
 
 refresh_menu() {
     command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
@@ -19,6 +25,7 @@ case "${1:-}" in
     --uninstall)
         rm -f "$data/applications/amgt.desktop" "$data/applications/amgt-dropdown.desktop" \
               "$data/icons/hicolor/scalable/apps/amgt.svg" "$data/icons/hicolor/256x256/apps/amgt.png"
+        own_command && rm -f "$bin/amgt"
         refresh_menu
         echo "amgt is removed from the start menu. Delete this folder and ~/.config/myterm to remove the rest."
         exit 0 ;;
@@ -80,9 +87,32 @@ else
     rm -f "$data/applications/amgt-dropdown.desktop"
 fi
 rm -f "$data/applications/myterm.desktop"  # the old menu entry
+# The amgt command.
+first=no
+[ -e "$bin/amgt" ] || first=yes
+if own_command; then
+    mkdir -p "$bin"
+    cat > "$bin/amgt" <<LAUNCHER
+#!/bin/sh
+# amgt launcher
+exec "$dir/.venv/bin/python" "$dir/cli.py" "\$@"
+LAUNCHER
+    chmod +x "$bin/amgt"
+else
+    echo "Note: $bin/amgt is another program, so the amgt command was not added."
+    first=no
+fi
+
 refresh_menu
 if [ "$f2" = yes ]; then
     echo "amgt is in the start menu. F2 opens the drop-down terminal (KDE Plasma)."
 else
     echo "amgt is in the start menu."
+fi
+case ":$PATH:" in
+    *":$bin:"*) ;;
+    *) echo "Note: add $bin to your PATH to use the amgt command." ;;
+esac
+if [ "$first" = yes ]; then
+    "$dir/.venv/bin/python" "$dir/cli.py" help
 fi

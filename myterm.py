@@ -58,6 +58,7 @@ import prompts
 import rtl
 import style
 import themes
+import welcome
 from editor import ThemeEditor
 from effects import EFFECTS, FRAME_MS, Particles, kind_for
 from panels import Palette
@@ -74,6 +75,10 @@ APP = "amgt"  # the name people see; the config folder keeps its old name
 ICON = Path(__file__).resolve().parent / "assets" / "amgt.svg"
 RTL_FONTS = ["DejaVu Sans Mono", "Vazirmatn", "Noto Sans Arabic"]  # have the joined forms
 PAD = 14
+# Block characters are painted as shapes, so that they join without gaps: (left, top, right, bottom) of a cell.
+BLOCKS = {"█": (0, 0, 1, 1), "▀": (0, 0, 1, .5), "▐": (.5, 0, 1, 1),
+          **{chr(0x2580 + n): (0, 1 - n / 8, 1, 1) for n in range(1, 8)},  # ▁ to ▇, from the bottom
+          **{chr(0x2590 - n): (0, 0, n / 8, 1) for n in range(1, 8)}}  # ▉ to ▏, from the left
 GUTTER = 12  # strip left of the text for command marks
 # Characters that take no column and that pyte would otherwise stop at, losing the rest of the output.
 ZERO_WIDTH_RE = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff]")
@@ -745,6 +750,11 @@ class TerminalView(QWidget):
         self.drag_timer = QTimer(self, interval=40)
         self.drag_timer.timeout.connect(self.drag_scroll)
 
+    def greet(self):
+        """Print the welcome screen. Call before the shell's first output is read, so it comes first."""
+        self.stream.feed(welcome.render(self.screen.columns).replace("\n", "\r\n") + "\r\n\r\n")
+        self.update()
+
     def shutdown(self):
         self.notifier.setEnabled(False)
         self.writer.setEnabled(False)
@@ -1340,7 +1350,11 @@ class TerminalView(QWidget):
                 for left, right in spans:
                     p.drawRoundedRect(QRectF(left * self.cw, y * self.ch, (right - left) * self.cw, self.ch), 3, 3)
         for x, text, fg, font, _ in runs:
-            if rtl.has_rtl(text):
+            if text in BLOCKS:
+                left, top, right, bottom = BLOCKS[text]
+                p.fillRect(QRectF((x + left) * self.cw, (y + top) * self.ch,
+                                  (right - left) * self.cw + .4, (bottom - top) * self.ch), fg)
+            elif rtl.has_rtl(text):
                 self.draw_joined(p, x, y, text, fg, font)
             else:
                 self.draw_text(p, x, y, text, fg, font)
@@ -2032,7 +2046,9 @@ class ThemePicker(QWidget):
 
 
 class SearchBar(QWidget):
-    """Searches the screen and scrollback. Enter: older match, Shift+Enter: newer, Esc: close."""
+    """Searches the screen and scrollback. Enter: older match, Shift+Enter: newer. Esc, × or Find again: close."""
+
+    CROSS = 32  # width of the close button at the right end
 
     def __init__(self, win):
         super().__init__(win)
@@ -2041,7 +2057,25 @@ class SearchBar(QWidget):
         self.field.setPlaceholderText("Find…")
         self.field.textChanged.connect(self.search)
         self.field.installEventFilter(self)
+        self.setMouseTracking(True)
+        self.hover = False  # the pointer is on ×
         self.hide()
+
+    def on_cross(self, pos):
+        return pos.x() >= self.width() - self.CROSS
+
+    def mouseMoveEvent(self, e):
+        self.hover = self.on_cross(e.position())
+        self.setCursor(Qt.PointingHandCursor if self.hover else Qt.ArrowCursor)
+        self.update()
+
+    def leaveEvent(self, _):
+        self.hover = False
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self.on_cross(e.position()):
+            self.close_bar()
 
     def open(self):
         t = self.win.cfg.theme
@@ -2057,7 +2091,7 @@ class SearchBar(QWidget):
     def place(self):
         width = min(340, self.win.width() - 24)
         self.setGeometry(self.win.width() - width - 12, 46, width, 36)
-        self.field.setGeometry(10, 4, width - 90, 28)
+        self.field.setGeometry(10, 4, width - 116, 28)
 
     def close_bar(self):
         if self.isVisible():
@@ -2110,7 +2144,15 @@ class SearchBar(QWidget):
         p.setFont(label_font(9))
         p.setPen(QColor(t["dim"]))
         count = f"{self.at + 1}/{len(self.matches)}" if self.matches else "0" if self.field.text() else ""
-        p.drawText(QRectF(0, 0, self.width() - 12, 36), Qt.AlignVCenter | Qt.AlignRight, count)
+        p.drawText(QRectF(0, 0, self.width() - self.CROSS - 6, 36), Qt.AlignVCenter | Qt.AlignRight, count)
+        x, y = self.width() - self.CROSS / 2 - 2, 18
+        if self.hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(alpha(t["fg"], 35))
+            p.drawEllipse(QPointF(x, y), 10, 10)
+        p.setPen(QPen(QColor(t["fg"] if self.hover else t["dim"]), 1.5, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(x - 4, y - 4), QPointF(x + 4, y + 4))
+        p.drawLine(QPointF(x - 4, y + 4), QPointF(x + 4, y - 4))
 
 
 class Confirm(QWidget):
@@ -2518,7 +2560,10 @@ class Window(QWidget):
 
     def open_search(self):
         self.picker.finish(False)
-        self.search.open()
+        if self.search.isVisible() and self.search.field.hasFocus():
+            self.search.close_bar()
+        else:
+            self.search.open()
 
     def open_picker(self):
         self.editor.cancel()
@@ -2654,6 +2699,9 @@ class Window(QWidget):
 
     def handle_key(self, e):
         """True if the key was a shortcut. Anything else goes to the program."""
+        if e.key() == Qt.Key_Escape and not e.modifiers() and self.search.isVisible():
+            self.search.close_bar()  # also after clicking back into the terminal
+            return True
         text = self.combo_of(e)
         name = commands.keymap(self.cfg.keys).get(text)
         if name and self.can_run(name):
@@ -3346,4 +3394,6 @@ if __name__ == "__main__":
     else:
         win = Window(command, folder, session)
         win.show()
+    if not command and welcome.first_time():
+        win.term.greet()
     sys.exit(app.exec())

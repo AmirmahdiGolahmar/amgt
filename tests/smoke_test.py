@@ -925,6 +925,54 @@ if shutil.which("zsh"):
     wait(lambda: term.last_block() is not seen and term.last_block().done, "output without a newline")
     check(term.block_text(term.last_block()) == "no-newline", "copies without zsh's % marker")
     z.force_close()
+find_window = myterm.Window()
+find_window.show()
+find_window.activateWindow()
+QTest.qWait(300)
+bar = find_window.search
+find_window.open_search()
+QTest.keyClick(bar.field, Qt.Key_Escape)
+check(not bar.isVisible(), "Esc closes the find box")
+find_window.open_search()
+find_window.term.setFocus()
+QTest.keyClick(find_window.term, Qt.Key_Escape)
+check(not bar.isVisible(), "also after clicking into the terminal")
+find_window.open_search()
+QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, QPoint(bar.width() - 16, 18))
+check(not bar.isVisible(), "its cross closes it")
+find_window.open_search()
+find_window.open_search()
+check(not bar.isVisible(), "and so does Find again")
+find_window.force_close()
+
+blocks_window = myterm.Window()
+blocks_window.show()
+view = blocks_window.term
+view.stream.feed("\x1b[2J\x1b[H\x1b[38;2;255;0;0m█\r\n█\x1b[0m")
+shot = view.grab().toImage()
+column = [shot.pixelColor(int(myterm.GUTTER + view.cw / 2), y).red() for y in range(int(view.ch * 2))]
+inside = [y for y, red in enumerate(column) if red > 240]
+check(len(inside) >= view.ch * 2 - 2 and inside[-1] - inside[0] == len(inside) - 1, "block characters join up")
+blocks_window.force_close()
+
+# the welcome screen and the amgt command
+import io, contextlib, cli, welcome
+plain = welcome.render(100, color=False)
+check(plain.count("\n") <= 21 and "Ctrl+Shift+E / O / W" in plain, "the welcome is short enough for a small window")
+check("amgt update" in plain and "\x1b" not in plain and max(map(len, plain.split("\n"))) <= 100, "the welcome fits")
+check(max(map(len, welcome.render(50, color=False).split("\n"))) <= 50, "also in a narrow terminal")
+check(welcome.first_time() and not welcome.first_time(), "the first window shows it once")
+out, err = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    codes = [cli.main([]), cli.main(["version"]), cli.main(["nonsense"]), cli.main(["open", "/no/such/folder"])]
+started, real_launch = [], cli.launch
+cli.launch = started.append
+cli.main(["open", "/tmp"]), cli.main(["run", "sh", "-c", "true"]), cli.main(["toggle"]), cli.main(["-d", "/tmp"])
+cli.launch = real_launch
+check(started == [["-d", "/tmp"], ["-d", os.getcwd(), "-e", "sh", "-c", "true"], ["--toggle"], ["-d", "/tmp"]],
+      "it starts the terminal with the right options")
+check(codes == [0, 0, 2, 1] and "GET STARTED" in out.getvalue() and "amgt " in out.getvalue(), "the amgt command")
+
 print("ALL PASSED")
 
 # --- choosing another zsh prompt

@@ -1,0 +1,111 @@
+# amgt
+
+A terminal for Linux with a hand-painted interface, proper Persian and Arabic display, and a drop-down mode.
+Written in Python with Qt.
+
+![amgt with two panes and command marks](docs/screenshots/main.png)
+
+> **Early version.** amgt has been developed and used on Kubuntu with KDE Plasma 6. Other distributions and
+> desktops are untested. Reports are welcome.
+
+## Features
+
+- **Persian and Arabic:** letters are joined and ordered right to left, and mouse selection follows what you see.
+- **Drop-down terminal** on F2, like Yakuake (KDE Plasma).
+- **Tabs and split panes**, reopened with their folders when you start again.
+- **Command marks** (zsh and bash): see at a glance what failed, jump between prompts, copy a command's output.
+- **Themes:** thirteen built in, including macOS-styled light and dark, plus a theme editor, background pictures,
+  transparency and optional animation.
+- **zsh prompt styles** to choose from, including your oh-my-zsh themes, without editing your `.zshrc`.
+- **Command palette**, a settings window and shortcuts you can change.
+- Lines rewrap when you resize, search in scrollback, notifications when long commands finish.
+
+| macOS style | Persian |
+|---|---|
+| ![Mac Dark theme](docs/screenshots/mac.png) | ![Persian text](docs/screenshots/persian.png) |
+
+![Settings window](docs/screenshots/settings.png)
+
+## Install
+
+You need Linux, Python 3 with `venv` (tested with 3.13) and, for the drop-down terminal, `libxcb-cursor0`.
+On Ubuntu and Kubuntu:
+
+```bash
+sudo apt install -y git python3-venv libxcb-cursor0
+git clone https://github.com/AmirmahdiGolahmar/amgt.git ~/.local/share/amgt
+cd ~/.local/share/amgt
+./install.sh
+```
+
+The script installs the Python packages into a `.venv` folder next to the code (a few hundred MB, mostly Qt) and
+adds **amgt** to the start menu. Keep the folder: the menu entry runs amgt from there.
+
+`./install.sh` also binds **F2** to the drop-down terminal, which takes that key from every other program. Use
+`./install.sh --no-f2` to skip it.
+
+To run without installing: `.venv/bin/python myterm.py` (options: `-d FOLDER`, `-e COMMAND`, `--toggle`).
+
+### Update
+
+```bash
+cd ~/.local/share/amgt && git pull && ./install.sh
+```
+
+Add `--no-f2` again if you used it.
+
+### Uninstall
+
+```bash
+~/.local/share/amgt/install.sh --uninstall
+rm -rf ~/.local/share/amgt ~/.config/myterm     # the program and your settings
+```
+
+## Shortcuts
+
+All but F2 can be changed in **Settings → Shortcuts**.
+
+| Keys | Action |
+|---|---|
+| F2 | Show or hide the drop-down terminal |
+| Ctrl+Shift+Space | Command palette |
+| Ctrl+Shift+, | Settings |
+| Ctrl+Shift+T / W | New tab / close pane or tab |
+| Shift+Left / Right | Previous / next tab (with two or more tabs) |
+| Ctrl+Shift+E / O | Split right / down |
+| Ctrl+Shift+arrows | Move between panes |
+| Ctrl+Shift+C / V | Copy / paste |
+| Ctrl+Shift+F | Search |
+| Ctrl+Shift+Z / X | Previous / next prompt |
+| Ctrl+Shift+G | Copy the last command's output |
+| Ctrl+Shift+P | Themes and transparency |
+| Ctrl+Shift+Plus / Minus / 0 | Text size |
+| Ctrl+Click | Open a link |
+
+## Settings
+
+Everything is in the settings window and stored in `~/.config/myterm/` (`config.json`, `themes.json` and the saved
+tabs). The folder and main file keep the project's first name, *myterm*.
+
+## Known limits
+
+- Persian support is partial: a right-to-left line is not aligned to the right, and programs that draw Persian
+  themselves may look wrong. It can be turned off in Settings.
+- The drop-down terminal depends on KDE's window manager.
+- Command marks and notifications need zsh or bash started by amgt; they do not work inside ssh.
+- Slower than Konsole or kitty on very heavy output.
+- No OSC 8 links or OSC 52 clipboard.
+
+## Development
+
+```bash
+.venv/bin/python tests/unit_test.py     # Persian shaping and order
+.venv/bin/python tests/smoke_test.py    # drives a real shell in the real window, no display needed
+```
+
+The terminal emulation is done by [pyte](https://github.com/selectel/pyte); the interface is painted with
+[PySide6](https://doc.qt.io/qtforpython/).
+
+## License
+
+[MIT](LICENSE)

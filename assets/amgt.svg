@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2744"/><stop offset="1" stop-color="#0a0e19"/>
+    </linearGradient>
+    <radialGradient id="aurora" cx="0.85" cy="0.05" r="0.85">
+      <stop offset="0" stop-color="#9d8cff" stop-opacity="0.65"/><stop offset="1" stop-color="#9d8cff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#bg)"/>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#aurora)"/>
+  <rect x="7" y="7" width="114" height="114" rx="25" fill="none" stroke="#7cc4ff" stroke-opacity="0.6" stroke-width="2"/>
+  <!-- eight-pointed star -->
+  <g fill="#7cc4ff" transform="translate(30 30)">
+    <rect x="-7" y="-7" width="14" height="14"/><rect x="-7" y="-7" width="14" height="14" transform="rotate(45)"/>
+  </g>
+  <!-- prompt and cursor -->
+  <path d="M30 56 L58 76 L30 96" fill="none" stroke="#d5def5" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="68" y="88" width="34" height="11" rx="4" fill="#7cf5d0"/>
+</svg>

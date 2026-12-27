@@ -198,6 +198,11 @@ class SettingsWindow(QWidget):
         column.setContentsMargins(16, 10, 16, 16)
         column.addLayout(header)
         column.addLayout(body, 1)
+        self.ok = button("OK", self.close)  # changes apply as they are made; this is the way out
+        self.ok.setObjectName("ok")
+        self.ok.setMinimumWidth(110)
+        column.addSpacing(8)
+        column.addWidget(self.ok, 0, Qt.AlignRight)
 
     # --- the pages
     def theme_now(self):
@@ -250,10 +255,86 @@ class SettingsWindow(QWidget):
                       holder,
                       option("Try it", "Tabs that are already open keep their prompt",
                              button("Open a new tab", self.try_prompt)))]
+        self.line_card = None
         if prompts.has_powerlevel10k():
+            cards.append(self.line_settings())
             cards.append(card("Powerlevel10k", option(
                 "Setup wizard", "Changes your own prompt in ~/.p10k.zsh", button("Configure…", self.configure))))
         return page(*cards)
+
+    def line_settings(self):
+        """The line above where you type, of a Powerlevel10k prompt."""
+        now, win = self.theme_now, self.win
+
+        def change(key, value):
+            win.set_prompt_line({**win.cfg.prompt_line, key: value})
+
+        def swatch(p, r, color):
+            t = now()
+            p.setPen(QPen(alpha("#808080", 130), 1))
+            p.setBrush(QColor(t["ansi"]["brightblack" if color == "grey" else color]) if color else Qt.NoBrush)
+            p.drawEllipse(r.center(), 7, 7)
+
+        self.look_box = Dropdown(now, [(key, look[0]) for key, look in prompts.LOOKS.items()] + [("", "My own mix")],
+                                 self.apply(lambda v: v and win.set_prompt_line(
+                                     prompts.with_look(win.cfg.prompt_line, v))), width=260)
+        rows = [option("Colors", "New tabs. Your files are not changed.", self.look_box)]
+        self.line_switches, self.line_boxes = {}, {}
+        def switch_for(key):
+            control = Switch(now)
+            # Ask the switch itself: `clicked` does not hand its state to every kind of function.
+            control.clicked.connect(lambda _=False: self.apply(change)(key, control.isChecked()))
+            return control
+
+        tags = self.tags_switch = switch_for("tags")
+        rows.append(option("Path as tags", "Folder, branch, time and > as rounded tags", tags))
+        for key, title in prompts.LINE_PARTS:
+            control = self.line_switches[key] = switch_for(key)
+            rows.append(option(title, "", control))
+        colors = [("", "As it is")] + [(name, name.capitalize()) for name in prompts.COLORS]
+        for key, title in prompts.LINE_COLORS:
+            box = self.line_boxes[key] = Dropdown(now, colors, self.apply(lambda v, key=key: change(key, v)),
+                                                  preview=swatch, width=180)
+            rows.append(option(title, "", box))
+        rows.append(option("Start over", "Back to the line as your own files make it",
+                           button("Reset", self.apply(lambda: win.set_prompt_line({})))))
+        self.line_card = card("Prompt line  ·  when Style is “My own”", *rows)
+        return self.line_card
+
+    def line_sample(self):
+        """A sketch of the line with the changes made to it."""
+        t, line = self.win.cfg.theme, self.win.cfg.prompt_line
+
+        def span(text, key, usual):
+            color = line.get(key)
+            color = t["ansi"]["brightblack" if color == "grey" else color] if color else usual
+            back = "background-color:#1c1c1c;" if line.get("background", True) else ""
+            return f'<span style="color:{color};{back}">{escape(text)}</span>'
+
+        tags = line.get("tags", True)
+        folder, branch = (" ~ › projects › demo ", " ⎇ main ") if tags else (" ~/projects/demo ", " on main ")
+        html = span(folder, "folder_color", t["fg"] if tags else "#0087af") if line.get("folder", True) else ""
+        if line.get("git", True):
+            html += (" " if tags else "") + span(branch, "git_color", t["accent2"] if tags else "#5fd700")
+        html += span("·" * 22 if line.get("dots", True) else " " * 22, "dots_color", "#444444").replace(
+            "background-color:#1c1c1c;", "")
+        if line.get("time", True):
+            html += span(" at 16:42:04 ", "time_color", "#5f8787")
+        above = "\n" if line.get("blank", True) else ""
+        back = f"background-color:{t['bar']};" if tags else ""
+        return f'{above}{html}\n<span style="color:{t["ansi"]["green"]};{back}">{" &gt; " if tags else "&gt;"}</span> ▏'
+
+    def sync_line(self):
+        if not self.line_card:
+            return
+        cfg = self.win.cfg
+        self.line_card.setEnabled(not cfg.prompt)
+        self.look_box.show_value(prompts.look_of(cfg.prompt_line))
+        self.tags_switch.setChecked(cfg.prompt_line.get("tags", True))
+        for key, control in self.line_switches.items():
+            control.setChecked(cfg.prompt_line.get(key, True))
+        for key, box in self.line_boxes.items():
+            box.show_value(cfg.prompt_line.get(key, ""))
 
     def sync_sample(self):
         t, choice = self.win.cfg.theme, self.win.cfg.prompt
@@ -261,6 +342,8 @@ class SettingsWindow(QWidget):
             html = "".join(f'<span style="color:{t["ansi"].get(color, t["fg"])}">{escape(text)}</span>'
                            for text, color in prompts.PRESETS[choice][2]).replace("\n", "<br>")
             self.sample.setText(f'<pre style="font-family:DejaVu Sans Mono; margin:0">{html}▏</pre>')
+        elif not choice and self.line_card:
+            self.sample.setText(f'<pre style="font-family:DejaVu Sans Mono; margin:0">{self.line_sample()}</pre>')
         else:
             self.sample.setText("Your own prompt, as set up in .zshrc." if not choice
                                 else "No preview for oh-my-zsh themes: open a new tab to see it.")
@@ -404,6 +487,7 @@ class SettingsWindow(QWidget):
             check.setChecked(getattr(cfg, field))
         self.sync_picture()
         self.prompt_box.show_value(cfg.prompt)
+        self.sync_line()
         self.sync_sample()
         for i in range(self.keys.topLevelItemCount()):
             item = self.keys.topLevelItem(i)
@@ -459,6 +543,9 @@ class SettingsWindow(QWidget):
             QPushButton:hover, QPushButton:focus, QSpinBox:focus {{ border-color: {t['accent']}; }}
             QPushButton:pressed {{ background: {t['sel']}; }}
             QPushButton:disabled {{ color: {t['dim']}; border-color: {line_color}; }}
+            QPushButton#ok {{ background: {t['accent']}; border-color: {t['accent']}; font-weight: bold;
+                color: {'#ffffff' if is_mac else t['bg']}; }}
+            QPushButton#ok:hover, QPushButton#ok:focus {{ border-color: {t['fg']}; }}
             QPushButton#close {{ background: transparent; border: 0; font-size: 16pt; padding: 0 6px; }}
             QSlider {{ background: transparent; }}
             QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {line_color}; }}

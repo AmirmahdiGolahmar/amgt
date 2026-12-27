@@ -114,6 +114,39 @@ def highlight(text):
     return out
 
 
+# A git command: the word after `git` is one of its subcommands. A shell's highlighter paints those words
+# plain white or not at all, so these colors also go over white.
+GIT_RE = re.compile(
+    r"(?<![\w.:/=-])(git)(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+"
+    r"(add|am|apply|bisect|blame|branch|checkout|cherry-pick|clean|clone|commit|config|describe|diff|fetch"
+    r"|grep|init|log|merge|mv|pull|push|rebase|reflog|remote|reset|restore|revert|rm|show|stash|status"
+    r"|submodule|switch|tag|worktree)(?![\w.-])"
+    r"(?:(?<=stash|emote|odule|ktree)\s+(add|apply|drop|init|list|pop|prune|push|remove|rename|set-url|show|update)"
+    r"(?![\w.-]))?")
+
+
+@lru_cache(4096)
+def git_highlight(text):
+    """-> {column: (color name, underline)} for the git command on a line, if there is one"""
+    out = {}
+    for m in GIT_RE.finditer(text):
+        for group, color in ((1, "green"), (2, "yellow"), (3, "yellow")):
+            if m[group]:
+                out.update((x, (color, False)) for x in range(*m.span(group)))
+        for url in URL_RE.finditer(text, m.end()):
+            out.update((x, ("blue", True)) for x in range(*url.span()))
+    return out
+
+
+def tint(cell, x, plain, git):
+    """-> (color name, underline) that highlighting gives this cell, or None to keep the program's own"""
+    if cell.bg != "default" or cell.reverse:
+        return None
+    if x in git and cell.fg in ("default", "white"):
+        return git[x]
+    return plain.get(x) if cell.fg == "default" else None
+
+
 # Let the first 16 entries of the 256-color table follow the theme as well.
 pyte.graphics.FG_BG_256[:16] = [*NAMES, *("bright" + n for n in NAMES)]
 ALIASES = {"brown": "yellow", "brightbrown": "brightyellow", "bfightmagenta": "brightmagenta"}
@@ -133,6 +166,31 @@ SCAN_LETTERS = {code: ord(ch) for first, row in ((24, "QWERTYUIOP"), (38, "ASDFG
                 for code, ch in enumerate(row, first)}
 SCAN_LETTERS.update({code: ord(ch) for code, ch in enumerate("1234567890", 10)})  # digits, - = , .
 SCAN_LETTERS.update({20: ord("-"), 21: ord("="), 59: ord(","), 60: ord(".")})
+
+
+# Backgrounds that stand for a rounded tag (a prompt in "tags" style): the theme color and its strength.
+CHIPS = {prompts.FOLDER_CHIP: ("fg", 20), prompts.BRANCH_CHIP: ("accent2", 34)}
+
+
+def folder_icon(p, x, color):
+    """13 by 11 pixels, its left edge at x, centred on a line 28 high."""
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawRoundedRect(QRectF(x, 8.5, 6, 5), 1.5, 1.5)  # the tab, then the body over it
+    p.drawRoundedRect(QRectF(x, 10.5, 13, 9), 2, 2)
+
+
+def branch_icon(p, x, color):
+    """About 8 by 13 pixels, the middle of its trunk at x, centred on a line 28 high."""
+    p.setPen(QPen(color, 1.3))
+    p.drawLine(QPointF(x, 10), QPointF(x, 18))
+    p.drawLine(QPointF(x, 16), QPointF(x + 6, 12))
+    p.setBrush(color)
+    for dx, y in ((0, 9), (0, 19), (6, 11)):
+        p.drawEllipse(QPointF(x + dx, y), 1.6, 1.6)
+
+
+ICONS = {prompts.FOLDER_ICON: (folder_icon, -6.5), prompts.BRANCH_ICON: (branch_icon, -3)}
 
 
 def use_fonts(cfg):
@@ -162,6 +220,7 @@ class Settings:
         self.paste_warning = True  # ask before pasting lines that would run at once
         self.dim = True  # fade the split panes that do not have the keyboard
         self.prompt = ""  # a zsh prompt from prompts.py; "" = the user's own
+        self.prompt_line = {}  # changes to the line of a Powerlevel10k prompt, see prompts.py
         self.keep_theme = None  # set while the theme editor is open
         self.themes_stamp = themes.load_user(CONFIG.with_name("themes.json"))
         try:
@@ -189,6 +248,7 @@ class Settings:
             self.dim = bool(saved.get("dim", True))
             if prompts.valid(saved.get("prompt", "")):
                 self.prompt = saved.get("prompt", "")
+            self.prompt_line = prompts.checked_line(saved.get("prompt_line"))
             if saved.get("opacity") is not None:
                 self.opacity = max(MIN_OPACITY, min(1.0, float(saved["opacity"])))
         except (OSError, ValueError, TypeError, AttributeError):
@@ -209,7 +269,7 @@ class Settings:
                  "scrollback": self.scrollback, "keys": self.keys, "image": self.image,
                  "image_strength": self.image_strength, "animation": self.animation,
                  "notify": self.notify, "paste_warning": self.paste_warning, "dim": self.dim,
-                 "prompt": self.prompt}, indent=2))
+                 "prompt": self.prompt, "prompt_line": self.prompt_line}, indent=2))
         except OSError as err:
             print("myterm: could not save settings:", err, file=sys.stderr)
 
@@ -603,13 +663,13 @@ class Shell:
 
     closed = []  # pids still to be reaped
 
-    def __init__(self, command=None, cwd=None, marks=False, prompt=""):
+    def __init__(self, command=None, cwd=None, marks=False, prompt="", line=None):
         self.pending = b""
         self.on_pending = lambda waiting: None
         argv, extra = command, {}
         if not command:
             user = os.environ.get("SHELL", "/bin/bash")
-            argv, extra = blocks.launch(user, CONFIG.parent / "shell", marks, prompt) or ([user], {})
+            argv, extra = blocks.launch(user, CONFIG.parent / "shell", marks, prompt, line) or ([user], {})
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
@@ -725,7 +785,7 @@ class TerminalView(QWidget):
         self.setAttribute(Qt.WA_InputMethodEnabled)
         self.setMouseTracking(True)
         self.setCursor(Qt.IBeamCursor)
-        self.shell = Shell(command, cwd, marks=cfg.marks, prompt=cfg.prompt)
+        self.shell = Shell(command, cwd, marks=cfg.marks, prompt=cfg.prompt, line=cfg.prompt_line)
         self.screen = Screen(80, 24, history=cfg.scrollback)
         self.screen.write_process_input = lambda s: self.shell.write(s.encode())
         self.stream = pyte.Stream(self.screen)
@@ -805,6 +865,9 @@ class TerminalView(QWidget):
     def color(self, name, default):
         if name == "default":
             name = default
+        if name not in self.colors and name in CHIPS:
+            key, strength = CHIPS[name]
+            self.colors[name] = alpha(self.cfg.theme[key], strength)
         if name not in self.colors:
             t = self.cfg.theme
             key = ALIASES.get(name, name)
@@ -1307,25 +1370,32 @@ class TerminalView(QWidget):
         p.drawText(QPointF(x * self.cw, y * self.ch + self.ascent), text)
 
     def paint_row(self, p, y, row, base):
-        cols, hl = self.screen.columns, {}
+        cols, hl, git = self.screen.columns, {}, {}
         if self.cfg.highlight and not self.screen.saved:
             # One character per column: a cell may also hold a half space.
-            hl = highlight("".join((row[x].data or " ")[0] for x in range(cols)))
+            line = "".join((row[x].data or " ")[0] for x in range(cols))
+            hl, git = highlight(line), git_highlight(line)
         layout = self.bidi(row)
         where = layout[2] if layout else range(cols)  # column on screen of each column of text
         runs, x = [], 0  # [column, text, fg, font]; neighbours in the same style are drawn together
+        chips = []  # [first column, end, background]
         while x < cols:
             c = row[x]
             wide = x + 1 < cols and row[x + 1].data == ""
             fg_name, font = c.fg, c.bold | c.italics << 1 | c.underscore << 2 | c.strikethrough << 3
-            if c.fg == "default" and c.bg == "default" and not c.reverse and x in hl:
-                fg_name, under = hl[x]
+            if found := tint(c, x, hl, git):
+                fg_name, under = found
                 font |= under << 2
             fg, bg = self.color(fg_name, "fg"), self.color(c.bg, "bg")
             if c.reverse:
                 fg, bg = bg, fg
             at = min(where[x], where[x + 1]) if wide else where[x]
-            if c.reverse or c.bg != "default":
+            if c.bg in CHIPS and not c.reverse:
+                if chips and chips[-1][1:] == [at, c.bg]:
+                    chips[-1][1] += 1 + wide
+                else:
+                    chips.append([at, at + 1 + wide, c.bg])
+            elif c.reverse or c.bg != "default":
                 p.fillRect(QRectF(at * self.cw, y * self.ch, self.cw * (1 + wide) + .4, self.ch), bg)
             text = layout[1][x] if layout else c.data.rstrip(rtl.ZWNJ)
             simple = len(text) == 1 and " " <= text <= "~"
@@ -1334,6 +1404,14 @@ class TerminalView(QWidget):
             elif text.strip() or font & 12 and text:
                 runs.append([at, text, fg, font, simple])
             x += 1 + wide
+        if chips:
+            p.save()
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            for start, end, name in chips:
+                p.setBrush(self.color(name, "bg"))
+                p.drawRoundedRect(QRectF(start * self.cw, y * self.ch + 1, (end - start) * self.cw, self.ch - 2), 7, 7)
+            p.restore()
         if self.sel:
             (l0, c0), (l1, c1) = self.sel
             n = base + y
@@ -1354,6 +1432,15 @@ class TerminalView(QWidget):
                 left, top, right, bottom = BLOCKS[text]
                 p.fillRect(QRectF((x + left) * self.cw, (y + top) * self.ch,
                                   (right - left) * self.cw + .4, (bottom - top) * self.ch), fg)
+            elif text in ICONS:
+                icon, left = ICONS[text]
+                p.save()
+                p.setRenderHint(QPainter.Antialiasing)
+                p.translate((x + .5) * self.cw, y * self.ch + self.ch / 2)
+                p.scale(self.ch / 22, self.ch / 22)  # the icons are sized for the 28 high status bar
+                p.translate(left, -14)
+                icon(p, 0, fg)
+                p.restore()
             elif rtl.has_rtl(text):
                 self.draw_joined(p, x, y, text, fg, font)
             else:
@@ -1862,22 +1949,58 @@ class StatusBar(QWidget):
             p.drawText(QRectF(right, 0, 400, 28), Qt.AlignVCenter, text)
             right -= 18
         branch = fm.elidedText(branch, Qt.ElideRight, 180)
-        branch_w = fm.horizontalAdvance(branch) + 34 if branch else 0
-        path = fm.elidedText(path, Qt.ElideLeft, max(0, right - 18 - branch_w))
-        p.setPen(QColor(t["fg"]))
-        p.drawText(QRectF(18, 0, right, 28), Qt.AlignVCenter, path)
-        self.path_right = 18 + fm.horizontalAdvance(path)
+        branch_w = fm.horizontalAdvance(branch) + 38 if branch else 0
+        self.path_right = self.paint_path(p, t, path, right - 18 - branch_w) if path else 0
         if branch:
-            x = 18 + fm.horizontalAdvance(path) + 18
+            x = self.path_right + 8 if path else 10
             col = QColor(t["accent2"])
-            p.setPen(QPen(col, 1.3))
-            p.drawLine(QPointF(x, 10), QPointF(x, 18))
-            p.drawLine(QPointF(x, 16), QPointF(x + 6, 12))
-            p.setBrush(col)
-            for dx, y in ((0, 9), (0, 19), (6, 11)):
-                p.drawEllipse(QPointF(x + dx, y), 1.6, 1.6)
-            p.drawText(QRectF(x + 14, 0, 200, 28), Qt.AlignVCenter, branch)
+            self.paint_chip(p, QRectF(x, 4, branch_w - 4, 20), alpha(col, 34))
+            x += 10
+            branch_icon(p, x, col)
+            p.setPen(col)
+            p.drawText(QRectF(x + 13, 0, 200, 28), Qt.AlignVCenter, branch)
 
+    def paint_chip(self, p, r, fill):
+        p.setPen(Qt.NoPen)
+        p.setBrush(fill)
+        p.drawRoundedRect(r, 7, 7)
+
+    def paint_path(self, p, t, path, room):
+        """The folder as a chip: an icon, the folders above in grey and this one in bold. -> where it ends"""
+        plain, bold = p.font(), QFont(p.font())
+        bold.setBold(True)
+        fm, bfm = QFontMetricsF(plain), QFontMetricsF(bold)
+        parts = [part for part in path.split("/") if part] or ["/"]
+        if path.startswith("/") and parts != ["/"]:
+            parts.insert(0, "/")
+        *above, here = parts
+        gap = fm.horizontalAdvance("›") + 12
+        room = max(30, room - 10 - 38)  # the chip's place and its padding with the icon
+
+        def width():
+            return sum(fm.horizontalAdvance(a) + gap for a in above) + bfm.horizontalAdvance(here)
+
+        while width() > room and above and above != ["…"]:  # the middle goes first: keep where it starts
+            above[:2 if above[0] == "…" else 1] = ["…"]
+        if width() > room:
+            above = []
+            here = bfm.elidedText(here, Qt.ElideMiddle, room)
+        end = 10 + 38 + width()
+        self.paint_chip(p, QRectF(10, 4, end - 10, 20), alpha(t["fg"], 20))
+        folder_icon(p, 19, QColor(t["accent"]))
+        x = 39.0
+        for part in above:
+            p.setPen(QColor(t["dim"]))
+            p.drawText(QRectF(x, 0, 500, 28), Qt.AlignVCenter, part)
+            x += fm.horizontalAdvance(part)
+            p.setPen(alpha(t["dim"], 150))
+            p.drawText(QRectF(x, 0, gap, 27), Qt.AlignCenter, "›")
+            x += gap
+        p.setFont(bold)
+        p.setPen(QColor(t["fg"]))
+        p.drawText(QRectF(x, 0, 900, 28), Qt.AlignVCenter, here)
+        p.setFont(plain)
+        return end
 
     def on_path(self, pos):
         return 14 <= pos.x() <= self.path_right + 4
@@ -2775,6 +2898,11 @@ class Window(QWidget):
     def set_prompt(self, choice):
         """For terminals opened from now on; a running shell keeps its prompt."""
         self.cfg.prompt = choice
+        self.cfg.save()
+
+    def set_prompt_line(self, line):
+        """Also for terminals opened from now on."""
+        self.cfg.prompt_line = prompts.checked_line(line)
         self.cfg.save()
 
     def configure_powerlevel10k(self):

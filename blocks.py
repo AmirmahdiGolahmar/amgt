@@ -36,19 +36,31 @@ if [[ -o interactive && -n $AMGT_PROMPT ]]; then
   _amgt_had=${+ZDOTDIR} _amgt_home=${ZDOTDIR-}
   ZDOTDIR=$AMGT_DIR
   typeset -g __p9k_instant_prompt_disabled=1
+  if [[ $AMGT_PROMPT == line ]]; then
+    # Its own Powerlevel10k cache, or other terminals would start with the prompt as adjusted here.
+    _amgt_cache_had=${+XDG_CACHE_HOME} _amgt_cache=${XDG_CACHE_HOME-}
+    typeset -g GITSTATUS_CACHE_DIR=${GITSTATUS_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/gitstatus}
+    export XDG_CACHE_HOME=$AMGT_DIR/cache
+    mkdir -p $XDG_CACHE_HOME
+  fi
 else
   unset AMGT_DIR AMGT_PROMPT
 fi
 unset AMGT_MARKS
 """
 
-# Read only when a prompt was chosen: the user's .zshrc first, then the prompt.
+# Read only when a prompt was chosen or adjusted: the user's .zshrc first, then amgt's part.
 ZSHRC = r"""# written by amgt
 if (( _amgt_had )); then ZDOTDIR=$_amgt_home; else unset ZDOTDIR; fi
 [[ -f ${ZDOTDIR:-$HOME}/.zshrc ]] && source ${ZDOTDIR:-$HOME}/.zshrc
-(( $+functions[prompt_powerlevel9k_teardown] )) && prompt_powerlevel9k_teardown
-source $AMGT_DIR/prompt-$AMGT_PROMPT.zsh
-unset AMGT_PROMPT AMGT_DIR _amgt_had _amgt_home
+if [[ $AMGT_PROMPT == line ]]; then
+  if (( _amgt_cache_had )); then export XDG_CACHE_HOME=$_amgt_cache; else unset XDG_CACHE_HOME; fi
+  (( $+functions[p10k] )) && source $AMGT_DIR/prompt-line.zsh
+else
+  (( $+functions[prompt_powerlevel9k_teardown] )) && prompt_powerlevel9k_teardown
+  source $AMGT_DIR/prompt-$AMGT_PROMPT.zsh
+fi
+unset AMGT_PROMPT AMGT_DIR _amgt_had _amgt_home _amgt_cache_had _amgt_cache
 """
 
 BASHRC = r"""# written by amgt: marks where commands begin and end
@@ -102,14 +114,15 @@ def split(text):
     return parts, tail
 
 
-def launch(shell, folder, marks=True, prompt=""):
+def launch(shell, folder, marks=True, prompt="", line=None):
     """-> (argv, extra environment) that start `shell` with the hooks, or None if there is nothing to add.
 
-    `prompt` is a choice from prompts.py, for zsh only. The hook files are written into `folder`.
+    `prompt` is a choice from prompts.py and `line` its adjustments of the user's own, for zsh only. The hook files are written into `folder`.
     """
     name, folder = os.path.basename(shell), Path(folder)
     try:
-        if name == "zsh" and (marks or prompt):
+        tune = not prompt and line is not None and prompts.adjusted(line)
+        if name == "zsh" and (marks or prompt or tune):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / ".zshenv").write_text(ZSHENV)
             env = {"ZDOTDIR": str(folder), "AMGT_DIR": str(folder), "AMGT_MARKS": "1" if marks else "0",
@@ -119,6 +132,10 @@ def launch(shell, folder, marks=True, prompt=""):
                 (folder / ".zshrc").write_text(ZSHRC)
                 (folder / f"prompt-{key}.zsh").write_text(prompts.script(prompt))
                 env["AMGT_PROMPT"] = key
+            elif tune:
+                (folder / ".zshrc").write_text(ZSHRC)
+                (folder / "prompt-line.zsh").write_text(prompts.line_script(line))
+                env["AMGT_PROMPT"] = "line"
             if "ZDOTDIR" in os.environ:
                 env["AMGT_ZDOTDIR"] = os.environ["ZDOTDIR"]
             return [shell], env

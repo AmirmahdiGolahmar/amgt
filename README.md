@@ -33,10 +33,12 @@ The command is installed in `~/.local/bin`, which needs to be on your `PATH`.
 - **Persian and Arabic:** letters are joined and ordered right to left, and mouse selection follows what you see.
 - **Drop-down terminal** on F2, like Yakuake (KDE Plasma).
 - **Tabs and split panes**, reopened with their folders when you start again.
+- **Highlighting** of links, errors, numbers and git commands.
 - **Command marks** (zsh and bash): see at a glance what failed, jump between prompts, copy a command's output.
 - **Themes:** thirteen built in, including macOS-styled light and dark, plus a theme editor, background pictures,
   transparency and optional animation.
 - **zsh prompt styles** to choose from, including your oh-my-zsh themes, without editing your `.zshrc`.
+- **Powerlevel10k prompt line:** hide its folder, git status, time or dotted line, recolor it, or and choose whether the folder, branch, time and prompt symbol are rounded tags (on by default).
 - **An `amgt` command** to open windows, run programs in them and update.
 - **Command palette**, a settings window and shortcuts you can change.
 - Lines rewrap when you resize, search in scrollback, notifications when long commands finish.

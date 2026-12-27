@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
+import pyte  # noqa: E402
 import myterm  # noqa: E402
 
 CTRL, SHIFT = Qt.ControlModifier, Qt.ShiftModifier
@@ -83,6 +84,39 @@ spans = myterm.highlight("ERROR 10.0.0.1:80 https://a.io -v -rw-r--r--")
 assert spans[0][0] == "red" and spans[6][0] == "cyan" and spans[18] == ("blue", True)
 assert spans[31][0] == "magenta" and 34 not in spans
 print("ok   highlight rules")
+
+line = "> git clone https://a.io/x.git"
+spans = myterm.git_highlight(line)
+assert spans[2] == ("green", False) and spans[6] == ("yellow", False) and spans[12] == ("blue", True)
+assert 0 not in spans and 11 not in spans
+assert set(myterm.git_highlight("git -C dir commit -m x")) == {0, 1, 2, *range(11, 17)}
+assert 10 in myterm.git_highlight("git stash pop")
+for other in ("on git:(main) add", "digit add", "git is a tool", "ls .git add"):
+    assert not myterm.git_highlight(other), other
+cells = pyte.Screen(60, 1)
+pyte.Stream(cells).feed("\x1b[32mgit \x1b[37mclone \x1b[31mhttps://a.io")
+plain, git = myterm.highlight(cells.display[0]), myterm.git_highlight(cells.display[0])
+painted = [myterm.tint(cells.buffer[0][x], x, plain, git) for x in (0, 4, 10)]
+assert painted == [None, ("yellow", False), None]  # green and red are the shell's; white is plain text
+print("ok   git commands")
+
+assert myterm.prompts.checked_line({"time": False, "git": "x", "git_color": "$(id)", "dots_color": "red",
+                                    "folder_color": ["blue"], "rm": False}) == {"time": False, "dots_color": "red"}
+assert myterm.prompts.line_script({"tags": False}) == "# written by amgt\np10k reload\n"
+assert "amgt_path" in myterm.prompts.line_script({})
+script = myterm.prompts.line_script({"time": False, "background": False, "git_color": "blue", "tags": False})
+assert ":#time}" in script and "BACKGROUND=\n" in script and "%4F" in script and ":#dir}" not in script
+for look in myterm.prompts.LOOKS:
+    assert myterm.prompts.look_of(myterm.prompts.with_look({"git": False}, look)) == look
+assert myterm.prompts.with_look({"git": False, "background": False}, "own") == {"git": False}
+tags = myterm.prompts.checked_line({"tags": False, "folder": False})
+assert tags == {"tags": False, "folder": False}
+assert myterm.prompts.with_look(tags, "theme")["tags"] is False
+tags = {"folder": False}
+assert "prompt_amgt_path" in myterm.prompts.line_script(tags) and "#010204" in myterm.prompts.line_script(tags)
+assert "TIME_CONTENT_EXPANSION" in myterm.prompts.line_script(tags)
+assert "PROMPT_CHAR" not in myterm.prompts.line_script({"tags": False})
+print("ok   prompt line settings")
 
 QTest.keyClick(term, Qt.Key_P, CTRL | SHIFT)
 QTest.keyClick(win.picker, Qt.Key_Down)
@@ -439,6 +473,17 @@ field, box = window.checks[0]
 box.click()
 check(field == "highlight" and not myterm.Settings().highlight, "check boxes switch features")
 box.click()
+if window.line_card:  # only with Powerlevel10k installed
+    window.tags_switch.click()
+    check(myterm.Settings().prompt_line == {"tags": False}, "tags are on to begin with, and can be turned off")
+    window.sync()
+    check(not window.tags_switch.isChecked(), "and stay off")
+    window.tags_switch.click()
+    for part, control in window.line_switches.items():
+        control.click()
+        check(myterm.Settings().prompt_line == {part: False}, f"prompt line: {part} can be turned off")
+        control.click()
+    check(not myterm.Settings().prompt_line, "and all of them back on")
 sample = Path(os.environ["XDG_CONFIG_HOME"]) / "sample.png"
 pixels = QImage(64, 48, QImage.Format_RGB32)
 pixels.fill(QColor("#336699"))

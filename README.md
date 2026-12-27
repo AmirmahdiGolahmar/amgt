@@ -3,10 +3,30 @@
 A terminal for Linux with a hand-painted interface, proper Persian and Arabic display, and a drop-down mode.
 Written in Python with Qt.
 
-![amgt with two panes and command marks](docs/screenshots/main.png)
+![Typing amgt shows the welcome screen](docs/screenshots/cli.png)
+
+![The Mac Dark theme with two panes](docs/screenshots/mac.png)
+
+![The Mac Light theme with two panes](docs/screenshots/mac-light.png)
 
 > **Early version.** amgt has been developed and used on Kubuntu with KDE Plasma 6. Other distributions and
 > desktops are untested. Reports are welcome.
+
+## The `amgt` command
+
+Type `amgt` in any terminal to see what it can do (the first picture above). The same screen appears after
+installing and in the first window.
+
+| Command | Action |
+|---|---|
+| `amgt open [folder]` | New window, here or in a folder |
+| `amgt run <command>` | Run a command in a new window |
+| `amgt toggle` | Show or hide the drop-down terminal |
+| `amgt update [--check]` | Get the newest version |
+| `amgt version` | Which version this is |
+| `amgt uninstall` | Remove the start menu entries and the command |
+
+The command is installed in `~/.local/bin`, which needs to be on your `PATH`.
 
 ## Features
 
@@ -17,12 +37,13 @@ Written in Python with Qt.
 - **Themes:** thirteen built in, including macOS-styled light and dark, plus a theme editor, background pictures,
   transparency and optional animation.
 - **zsh prompt styles** to choose from, including your oh-my-zsh themes, without editing your `.zshrc`.
+- **An `amgt` command** to open windows, run programs in them and update.
 - **Command palette**, a settings window and shortcuts you can change.
 - Lines rewrap when you resize, search in scrollback, notifications when long commands finish.
 
-| macOS style | Persian |
+| Midnight theme | Persian |
 |---|---|
-| ![Mac Dark theme](docs/screenshots/mac.png) | ![Persian text](docs/screenshots/persian.png) |
+| ![Midnight theme with two panes](docs/screenshots/main.png) | ![Persian text](docs/screenshots/persian.png) |
 
 ![Settings window](docs/screenshots/settings.png)
 
@@ -60,21 +81,6 @@ amgt update
 rm -rf ~/.local/share/amgt ~/.config/myterm     # the program and your settings
 ```
 
-## The `amgt` command
-
-Type `amgt` to see this list. It also appears after installing and in the first window.
-
-| Command | Action |
-|---|---|
-| `amgt open [folder]` | New window, here or in a folder |
-| `amgt run <command>` | Run a command in a new window |
-| `amgt toggle` | Show or hide the drop-down terminal |
-| `amgt update [--check]` | Get the newest version |
-| `amgt version` | Which version this is |
-| `amgt uninstall` | Remove the start menu entries and the command |
-
-The command is installed in `~/.local/bin`, which needs to be on your `PATH`.
-
 ## Shortcuts
 
 All but F2 can be changed in **Settings → Shortcuts**.
@@ -89,7 +95,7 @@ All but F2 can be changed in **Settings → Shortcuts**.
 | Ctrl+Shift+E / O | Split right / down |
 | Ctrl+Shift+arrows | Move between panes |
 | Ctrl+Shift+C / V | Copy / paste |
-| Ctrl+Shift+F | Search |
+| Ctrl+Shift+F | Search (Esc closes it) |
 | Ctrl+Shift+Z / X | Previous / next prompt |
 | Ctrl+Shift+G | Copy the last command's output |
 | Ctrl+Shift+P | Themes and transparency |
